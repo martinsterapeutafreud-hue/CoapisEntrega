@@ -1,0 +1,67 @@
+name: Gerar APK Coapis Entrega
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar código do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Configurar Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Preparar logo recortado para o app e ícone
+        run: |
+          mkdir -p www assets
+          cp index.html www/
+          pip install pillow
+          python3 -c '
+          from PIL import Image
+          im = Image.open("download (29).jpeg").convert("RGBA")
+          w, h = im.size
+          crop = im.crop((int(w*0.13), int(h*0.21), int(w*0.87), int(h*0.77)))
+          crop = crop.resize((1024, 1024), Image.LANCZOS)
+          crop.convert("RGB").save("www/logo.jpg", quality=95)
+          crop.save("assets/icon-only.png")
+          crop.save("assets/icon-foreground.png")
+          bg = Image.new("RGBA", (1024, 1024), (26, 26, 26, 255))
+          bg.save("assets/icon-background.png")
+          '
+
+      - name: Montar estrutura Web + Capacitor
+        run: |
+          npm init -y
+          npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/assets
+          npx cap init "Coapis Entrega" "com.coapis.entrega" --web-dir www
+          npx cap add android
+          npx capacitor-assets generate --android
+
+      - name: Adicionar permissão de GPS no Android
+        run: |
+          sed -i 's/<uses-permission android:name="android.permission.INTERNET" \/>/<uses-permission android:name="android.permission.INTERNET" \/>\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" \/>\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" \/>/' android/app/src/main/AndroidManifest.xml
+
+      - name: Compilar APK Debug
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Disponibilizar APK para download
+        uses: actions/upload-artifact@v4
+        with:
+          name: coapis-entrega-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
